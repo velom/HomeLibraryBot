@@ -5,15 +5,19 @@ import (
 	"crypto/tls"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"library/internal/models"
+	"library/internal/storage"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 )
 
 type ClickHouseDB struct {
 	conn clickhouse.Conn
+	// Serialize writes through this instance while a rename moves both book and history.
+	writeMu sync.Mutex
 }
 
 // NewClickHouseDB creates a new ClickHouse database connection
@@ -59,6 +63,9 @@ func (db *ClickHouseDB) Initialize(ctx context.Context) error {
 
 // CreateBook creates a new book and returns the book name as identifier
 func (db *ClickHouseDB) CreateBook(ctx context.Context, name string) (string, error) {
+	db.writeMu.Lock()
+	defer db.writeMu.Unlock()
+
 	err := db.conn.Exec(ctx, `INSERT INTO books (name, is_readable) VALUES (?, ?)`,
 		name, true)
 	if err != nil {
@@ -88,6 +95,16 @@ func (db *ClickHouseDB) ListReadableBooks(ctx context.Context) ([]models.Book, e
 
 // AddLabelToBook adds a label to a book's labels array
 func (db *ClickHouseDB) AddLabelToBook(ctx context.Context, bookName string, label string) error {
+	db.writeMu.Lock()
+	defer db.writeMu.Unlock()
+
+	if err := storage.ValidateLabel(label); err != nil {
+		return err
+	}
+	if err := db.requireBook(ctx, bookName); err != nil {
+		return err
+	}
+
 	// Use lightweight UPDATE (available in ClickHouse 25+)
 	err := db.conn.Exec(ctx, `
 		UPDATE books
@@ -192,6 +209,13 @@ func (db *ClickHouseDB) ListParticipants(ctx context.Context) ([]models.Particip
 
 // CreateEvent creates a new reading event
 func (db *ClickHouseDB) CreateEvent(ctx context.Context, date time.Time, bookName, participantName string) error {
+	db.writeMu.Lock()
+	defer db.writeMu.Unlock()
+
+	if err := db.requireBook(ctx, bookName); err != nil {
+		return err
+	}
+
 	err := db.conn.Exec(ctx, `INSERT INTO events (date, book_name, participant_name) VALUES (?, ?, ?)`,
 		date, bookName, participantName)
 	if err != nil {

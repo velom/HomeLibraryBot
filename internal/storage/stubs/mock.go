@@ -2,7 +2,10 @@ package stubs
 
 import (
 	"context"
+	"fmt"
 	"library/internal/models"
+	"library/internal/storage"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -112,9 +115,15 @@ func (m *MockDB) AddLabelToBook(ctx context.Context, bookName string, label stri
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	if err := storage.ValidateBookName(bookName); err != nil {
+		return err
+	}
+	if err := storage.ValidateLabel(label); err != nil {
+		return err
+	}
 	book, exists := m.books[bookName]
 	if !exists {
-		return nil // Book not found, silently ignore
+		return fmt.Errorf("%w: %q", storage.ErrBookNotFound, bookName)
 	}
 
 	// Check if label already exists
@@ -128,6 +137,59 @@ func (m *MockDB) AddLabelToBook(ctx context.Context, bookName string, label stri
 	book.Labels = append(book.Labels, label)
 	m.books[bookName] = book
 
+	return nil
+}
+
+// RenameBook changes the identifier and every reading event under the same lock.
+func (m *MockDB) RenameBook(ctx context.Context, oldName, newName string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if err := storage.ValidateBookName(oldName); err != nil {
+		return err
+	}
+	if err := storage.ValidateBookName(newName); err != nil {
+		return err
+	}
+	book, exists := m.books[oldName]
+	if !exists {
+		return fmt.Errorf("%w: %q", storage.ErrBookNotFound, oldName)
+	}
+	if oldName == newName {
+		return nil
+	}
+	if _, exists := m.books[newName]; exists {
+		return fmt.Errorf("%w: %q", storage.ErrBookAlreadyExists, newName)
+	}
+	book.Name = newName
+	m.books[newName] = book
+	delete(m.books, oldName)
+	for i := range m.events {
+		if m.events[i].BookName == oldName {
+			m.events[i].BookName = newName
+		}
+	}
+	return nil
+}
+
+// RemoveLabelFromBook removes only the requested label, if present.
+func (m *MockDB) RemoveLabelFromBook(ctx context.Context, bookName, label string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if err := storage.ValidateBookName(bookName); err != nil {
+		return err
+	}
+	if err := storage.ValidateLabel(label); err != nil {
+		return err
+	}
+	book, exists := m.books[bookName]
+	if !exists {
+		return fmt.Errorf("%w: %q", storage.ErrBookNotFound, bookName)
+	}
+	// Clone first so slices returned by earlier reads remain unchanged.
+	book.Labels = slices.DeleteFunc(slices.Clone(book.Labels), func(item string) bool { return item == label })
+	m.books[bookName] = book
 	return nil
 }
 
@@ -237,6 +299,10 @@ func (m *MockDB) ListParticipants(ctx context.Context) ([]models.Participant, er
 func (m *MockDB) CreateEvent(ctx context.Context, date time.Time, bookName, participantName string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	if _, exists := m.books[bookName]; !exists {
+		return fmt.Errorf("%w: %q", storage.ErrBookNotFound, bookName)
+	}
 
 	m.events = append(m.events, models.Event{
 		Date:            date,

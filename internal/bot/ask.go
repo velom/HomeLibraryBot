@@ -27,6 +27,8 @@ const askSystemPrompt = `Ты — помощник семейной библио
 - Считай внимательно, проверяй даты.
 - Вопросы «что не читали / ни разу не читали / 0 прочтений» — только через get_unread_books.
 - Участники перечислены ниже — get_participants для этого не вызывай. В параметр participant передавай имя из этого списка (в именительном падеже).
+- Переименовывай книги и меняй метки только по явной просьбе пользователя через rename_book, add_label_to_book и remove_label_from_book. Для вопросов о данных ничего не изменяй.
+- Перед изменением проверь точное название книги через get_books. Не угадывай книгу при неоднозначном совпадении: сообщи, что нужно точное название. Успех подтверждай только после успешного результата инструмента; ошибки не скрывай.
 
 ФОРМАТИРОВАНИЕ:
 - Используй Telegram HTML: <b>жирный</b>, <i>курсив</i>, <code>код</code>
@@ -86,6 +88,39 @@ var askTools = []llm.Tool{
 			Name:        "get_books",
 			Description: "Получить список всех книг в библиотеке с их метками",
 			Parameters:  json.RawMessage(`{"type":"object","properties":{}}`),
+		},
+	},
+	{
+		Type: "function",
+		Function: llm.ToolFunction{
+			Name:        "rename_book",
+			Description: "Переименовать книгу по явной просьбе пользователя, сохранив метки и историю чтения. Сначала получи точное название через get_books. Нельзя переименовать в название другой существующей книги",
+			Parameters: json.RawMessage(`{"type":"object","properties":{
+				"book":{"type":"string","description":"Точное текущее название книги из get_books"},
+				"new_name":{"type":"string","description":"Новое непустое название книги"}
+			},"required":["book","new_name"],"additionalProperties":false}`),
+		},
+	},
+	{
+		Type: "function",
+		Function: llm.ToolFunction{
+			Name:        "add_label_to_book",
+			Description: "Добавить одну метку книге по явной просьбе пользователя. Сохраняет остальные метки; повторное добавление не создаёт дубликат. Сначала получи точное название книги через get_books",
+			Parameters: json.RawMessage(`{"type":"object","properties":{
+				"book":{"type":"string","description":"Точное название книги из get_books"},
+				"label":{"type":"string","description":"Непустая метка для добавления; можно создать новую"}
+			},"required":["book","label"],"additionalProperties":false}`),
+		},
+	},
+	{
+		Type: "function",
+		Function: llm.ToolFunction{
+			Name:        "remove_label_from_book",
+			Description: "Снять одну метку с указанной книги по явной просьбе пользователя. Остальные метки и другие книги не меняются. Отсутствующая метка — успешная операция без изменений. Сначала получи точные название книги и метку через get_books",
+			Parameters: json.RawMessage(`{"type":"object","properties":{
+				"book":{"type":"string","description":"Точное название книги из get_books"},
+				"label":{"type":"string","description":"Точная метка для удаления с этой книги"}
+			},"required":["book","label"],"additionalProperties":false}`),
 		},
 	},
 	{
@@ -362,6 +397,8 @@ func (b *Bot) executeTool(ctx context.Context, name, argsJSON string) string {
 	}
 
 	switch name {
+	case "rename_book", "add_label_to_book", "remove_label_from_book":
+		return b.toolEditBook(ctx, name, args)
 	case "get_books":
 		return b.toolGetBooks(ctx)
 	case "get_participants":

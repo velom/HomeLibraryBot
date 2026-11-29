@@ -60,6 +60,20 @@ func (s *Storage) ListReadableBooks(ctx context.Context) ([]models.Book, error) 
 	return observe(s, ctx, "ListReadableBooks", s.next.ListReadableBooks)
 }
 
+func (s *Storage) RenameBook(ctx context.Context, oldName, newName string) error {
+	ctx, span := s.start(ctx, "RenameBook")
+	err := s.next.RenameBook(ctx, oldName, newName)
+	end(span, err)
+	return err
+}
+
+func (s *Storage) RemoveLabelFromBook(ctx context.Context, bookName, label string) error {
+	ctx, span := s.start(ctx, "RemoveLabelFromBook", attribute.String("library.label", label))
+	err := s.next.RemoveLabelFromBook(ctx, bookName, label)
+	end(span, err)
+	return err
+}
+
 func (s *Storage) AddLabelToBook(ctx context.Context, bookName, label string) error {
 	ctx, span := s.start(ctx, "AddLabelToBook", attribute.String("library.label", label))
 	err := s.next.AddLabelToBook(ctx, bookName, label)

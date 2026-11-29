@@ -84,6 +84,8 @@ func TestHandleParticipants(t *testing.T) {
 
 func TestHandleEvents_Success(t *testing.T) {
 	hs, mockDB := newTestHTTPServer(t)
+	_, err := mockDB.CreateBook(t.Context(), "Book 1")
+	require.NoError(t, err)
 
 	body := `{"date":"2026-03-23","book_name":"Book 1","participant_name":"Alice"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/events", bytes.NewBufferString(body))
@@ -95,7 +97,7 @@ func TestHandleEvents_Success(t *testing.T) {
 	assert.Equal(t, http.StatusCreated, rec.Code)
 
 	var resp map[string]string
-	err := json.NewDecoder(rec.Body).Decode(&resp)
+	err = json.NewDecoder(rec.Body).Decode(&resp)
 	require.NoError(t, err)
 	assert.Equal(t, "success", resp["status"])
 
