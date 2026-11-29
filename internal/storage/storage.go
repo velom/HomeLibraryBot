@@ -12,7 +12,12 @@ type Storage interface {
 	// Book operations
 	CreateBook(ctx context.Context, name string) (string, error)
 	ListReadableBooks(ctx context.Context) ([]models.Book, error)
+	// RenameBook preserves labels, readability and reading history. An existing
+	// destination is rejected; renaming an existing book to itself is a no-op.
+	RenameBook(ctx context.Context, oldName, newName string) error
+	// Label changes are idempotent and return ErrBookNotFound for unknown books.
 	AddLabelToBook(ctx context.Context, bookName string, label string) error
+	RemoveLabelFromBook(ctx context.Context, bookName string, label string) error
 	GetBooksWithoutLabel(ctx context.Context, label string) ([]models.Book, error)
 	GetBooksByLabel(ctx context.Context, label string) ([]models.Book, error)
 	GetAllLabels(ctx context.Context) ([]string, error)
@@ -21,6 +26,7 @@ type Storage interface {
 	ListParticipants(ctx context.Context) ([]models.Participant, error)
 
 	// Event operations
+	// CreateEvent returns ErrBookNotFound if the book no longer exists (e.g. after a rename).
 	CreateEvent(ctx context.Context, date time.Time, bookName, participantName string) error
 	GetLastEvents(ctx context.Context, limit int) ([]models.Event, error)
 	// GetLastEventsFiltered returns events with optional date range and participant filters.

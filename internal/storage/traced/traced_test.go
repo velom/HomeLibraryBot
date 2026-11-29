@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"library/internal/storage"
+	"library/internal/storage/storagetest"
 	"library/internal/storage/stubs"
 )
 
@@ -35,10 +36,22 @@ func TestWrapRecordsSpans(t *testing.T) {
 	_, err := s.ListParticipants(ctx)
 	require.NoError(t, err)
 	assert.Error(t, s.AddLabelToBook(ctx, "no such book", "x"))
+	assert.ErrorIs(t, s.RenameBook(ctx, "no such book", "new"), storage.ErrBookNotFound)
+	assert.ErrorIs(t, s.RemoveLabelFromBook(ctx, "no such book", "x"), storage.ErrBookNotFound)
 
 	spans := rec.Ended()
-	require.Len(t, spans, 3)
+	require.Len(t, spans, 5)
 	assert.Equal(t, "storage.ListParticipants", spans[1].Name())
 	assert.Equal(t, "storage.AddLabelToBook", spans[2].Name())
 	assert.Equal(t, codes.Error, spans[2].Status().Code)
+	assert.Equal(t, "storage.RenameBook", spans[3].Name())
+	assert.Equal(t, codes.Error, spans[3].Status().Code)
+	assert.Equal(t, "storage.RemoveLabelFromBook", spans[4].Name())
+	assert.Equal(t, codes.Error, spans[4].Status().Code)
+}
+
+func TestWrappedBookEdits(t *testing.T) {
+	storagetest.BookEdits(t, func(t *testing.T) storage.Storage {
+		return Wrap(stubs.NewMockDB(), "mock")
+	})
 }

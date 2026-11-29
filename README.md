@@ -18,6 +18,28 @@ A Telegram bot for managing a home library and tracking family reading activitie
 - `/read` - Record a reading event (asks for date, book, and participant)
 - `/who_is_next` - Show who should read next
 - `/last` - Display the last 10 reading events
+- `/ask` - Ask about reading data, rename books, or add/remove book labels (requires LLM configuration)
+
+### Editing books through AI
+
+For example:
+
+- `/ask Переименуй книгу «Хобит» в «Хоббит»`
+- `/ask Добавь книге «Хоббит» метку «Фэнтези»`
+- `/ask Удали у книги «Хоббит» метку «Фэнтези»`
+
+The AI tools `rename_book`, `add_label_to_book`, and `remove_label_from_book`
+use exact book names. Renaming preserves labels, readability, and reading history,
+and rejects names already used by another book. Label changes affect only the
+selected book and are idempotent. Empty names/labels and unknown books return errors.
+
+No schema migration is needed. Since ClickHouse cannot update the `books.name`
+sorting key, renaming copies the book, updates its reading events synchronously,
+then removes the old record synchronously. These steps are not transactional;
+an interrupted rename returns a stage-specific error and may leave both names
+for manual reconciliation. Writes through one storage instance are serialized,
+but external writers are not locked. Stale reading submissions using the old
+name are rejected after the rename.
 
 ## Architecture
 
